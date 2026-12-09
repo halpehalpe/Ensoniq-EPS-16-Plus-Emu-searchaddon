@@ -11,6 +11,7 @@
 #include "auto_loader.h"
 #include "preset_library.h"
 #include <memory>
+#include <vector>
 
 namespace Eps16Vst {
 
@@ -34,6 +35,11 @@ public:
     int loading_index() const { return loader.busy() ? loading : -1; }
     int loaded_index() const { return loaded; }
     void preset_selected(int visible_row);
+    void use_folder(const std::string &path);      // a folder chosen or dropped on the browser
+
+    // the browser's buttons are not plug-in parameters: keep them away from the host
+    void beginEdit(VSTGUI_INT32 index) SMTG_OVERRIDE { if (index < kTagFolder) VSTGUIEditor::beginEdit(index); }
+    void endEdit(VSTGUI_INT32 index) SMTG_OVERRIDE { if (index < kTagFolder) VSTGUIEditor::endEdit(index); }
 
 private:
     void tick();
@@ -42,7 +48,9 @@ private:
     void refilter();
     void step_preset(int dir);
     void start_load(int item);
-    enum Tag { kTagFolder = 100, kTagSearch, kTagSlot, kTagPrev, kTagNext, kTagRescan };
+    void show_browser(bool on, bool resize_host);
+    int editor_height() const;
+    enum Tag { kTagFolder = 100, kTagSearch, kTagSlot, kTagPrev, kTagNext, kTagRescan, kTagToggle };
     Plugin *plug;
     RackView *rack = nullptr;
     VSTGUI::CTextLabel *status = nullptr;
@@ -61,6 +69,9 @@ private:
     int loading = -1, loaded = -1;          // index into presets().all()
     int pending = -1;                       // chosen while another one was loading
     bool selecting = false;                 // the selection is being set by code
+    bool browser_on = true;                 // the browser is shown under the panel
+    std::vector<VSTGUI::CView *> browser_views;   // hidden together
+    VSTGUI::CTextButton *toggle = nullptr;
     std::string own_status; uint32_t own_until = 0;   // auto-load messages
 };
 

@@ -22,8 +22,9 @@ public:
     const std::vector<int> &visible() const { return shown; }   // indexes into all()
 
     // the browser's folder is remembered between sessions (a small file in the user folder)
-    static std::string load_root(const std::string &user_dir);
-    static void save_root(const std::string &user_dir, const std::string &root);
+    struct Settings { std::string root; bool shown = true; };
+    static Settings load_settings(const std::string &user_dir);
+    static void save_settings(const std::string &user_dir, const Settings &s);
 
     static bool read_name(const std::string &path, std::string &name);   // false = not an Ensoniq file
 

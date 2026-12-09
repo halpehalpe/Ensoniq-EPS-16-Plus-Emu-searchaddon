@@ -253,7 +253,10 @@ Technical notes (emulated hardware, memory map, code layout), in Portuguese:
 Under the panel of the VST3 / AU plug-in there is a preset browser:
 
 - **Folder...** chooses a folder with Ensoniq instrument files (`.efe` / `.efa`); subfolders are
-  included and the folder is remembered (`preset_browser.cfg` in the user data folder).
+  included and the folder is remembered (`preset_browser.cfg` in the user data folder). Dragging a
+  folder onto the list does the same.
+- **Presets / Hide** (the small button on the left rack ear) shows or hides the browser; the plug-in
+  window grows or shrinks with it and remembers the choice.
 - Click an instrument (or use the arrow keys, or **<** / **>**) and it is loaded by itself: the
   plug-in puts it on a temporary floppy and presses LOAD, YES and the instrument button the way you
   would (`plugin/source/auto_loader.*`). It takes a few seconds; the status line says when it is ready.

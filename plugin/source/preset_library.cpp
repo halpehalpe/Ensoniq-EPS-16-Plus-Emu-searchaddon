@@ -71,14 +71,18 @@ void PresetLibrary::apply_filter(const std::string &filter) {
     }
 }
 
-std::string PresetLibrary::load_root(const std::string &user_dir) {
+PresetLibrary::Settings PresetLibrary::load_settings(const std::string &user_dir) {
+    Settings st;
     std::ifstream f(fs::u8path(user_dir) / CFG);
     std::string line;
-    while (std::getline(f, line)) if (line.rfind("folder=", 0) == 0) return trim(line.substr(7));
-    return "";
+    while (std::getline(f, line)) {
+        if (line.rfind("folder=", 0) == 0) st.root = trim(line.substr(7));
+        else if (line.rfind("shown=", 0) == 0) st.shown = trim(line.substr(6)) != "0";
+    }
+    return st;
 }
 
-void PresetLibrary::save_root(const std::string &user_dir, const std::string &root) {
+void PresetLibrary::save_settings(const std::string &user_dir, const Settings &st) {
     std::ofstream f(fs::u8path(user_dir) / CFG, std::ios::trunc);
-    if (f) f << "folder=" << root << "\n";
+    if (f) f << "folder=" << st.root << "\nshown=" << (st.shown ? 1 : 0) << "\n";
 }

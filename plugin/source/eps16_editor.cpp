@@ -266,6 +266,34 @@ private:
     Editor *ed;
 };
 
+// a folder dropped on the list becomes the browser's folder (a file: its folder)
+class FolderDrop : public NonAtomicReferenceCounted, public DropTargetAdapter {
+public:
+    explicit FolderDrop(Editor *e) : ed(e) {}
+    DragOperation onDragEnter(DragEventData d) override { return path(d).empty() ? DragOperation::None : DragOperation::Copy; }
+    DragOperation onDragMove(DragEventData d) override { return path(d).empty() ? DragOperation::None : DragOperation::Copy; }
+    bool onDrop(DragEventData d) override { std::string p = path(d); if (!p.empty()) ed->use_folder(p); return !p.empty(); }
+private:
+    static std::string path(DragEventData d) {
+        for (uint32_t i = 0; d.drag && i < d.drag->getCount(); i++) {
+            const void *buf = nullptr; IDataPackage::Type t;
+            d.drag->getData(i, buf, t);
+            if (t == IDataPackage::kFilePath && buf) return (const char *)buf;
+        }
+        return "";
+    }
+    Editor *ed;
+};
+
+class PresetList : public CDataBrowser {
+public:
+    PresetList(const CRect &r, IDataBrowserDelegate *d, int32_t style, CCoord sb, Editor *e)
+        : CDataBrowser(r, d, style, sb), drop(makeOwned<FolderDrop>(e)) {}
+    SharedPointer<IDropTarget> getDropTarget() override { return drop; }
+private:
+    SharedPointer<FolderDrop> drop;
+};
+
 // ------------------------------------------------------------------ editor
 
 static int rack_height() {
@@ -276,8 +304,11 @@ static int rack_height() {
 
 static int total_height() { return rack_height() + Editor::BROWSER_H; }
 
+int Editor::editor_height() const { return browser_on ? total_height() : rack_height(); }
+
 Editor::Editor(Plugin *p) : VSTGUIEditor(p), plug(p) {
-    ViewRect vr(0, 0, W, total_height());
+    browser_on = PresetLibrary::load_settings(eps16_user_dir()).shown;
+    ViewRect vr(0, 0, W, editor_height());
     setRect(vr);
     loader.press = [this](int code, bool down) { plug->engine().button(code, down); };
     loader.insert = [this](const std::string &f) { plug->engine().insert_files({ f }); };
@@ -288,7 +319,7 @@ Editor::~Editor() = default;
 
 bool PLUGIN_API Editor::open(void *parent, const PlatformType &type) {
     if (frame) return false;
-    CRect size(0, 0, W, total_height());
+    CRect size(0, 0, W, editor_height());
     frame = new CFrame(size, this);
     frame->setBackgroundColor(CColor(12, 13, 14));
     frame->open(parent, type);
@@ -308,13 +339,10 @@ bool PLUGIN_API Editor::open(void *parent, const PlatformType &type) {
         sel->addFileExtension(CFileExtension("Ensoniq instrument file", "efe"));
         sel->addFileExtension(CFileExtension("Ensoniq instrument file (ASR)", "efa"));
         sel->addFileExtension(CNewFileSelector::getAllFilesExtension());
-        Plugin *pl = plug;
-        sel->run([pl](CNewFileSelector *fs) {
-            std::vector<std::string> files;
-            for (uint32_t i = 0; i < fs->getNumSelectedFiles(); i++) if (const char *f = fs->getSelectedFile(i)) files.push_back(f);
-            put_in_drive(pl, files);
-        });
+        std::vector<std::string> files;      // app-modal, like the browser's folder panel
+        if (sel->runModal()) for (uint32_t i = 0; i < sel->getNumSelectedFiles(); i++) if (const char *f = sel->getSelectedFile(i)) files.push_back(f);
         sel->forget();
+        put_in_drive(plug, files);
     };
     frame->addView(rack);
 
@@ -328,6 +356,7 @@ bool PLUGIN_API Editor::open(void *parent, const PlatformType &type) {
         b->setGradientHighlighted(CGradient::create(0, 1, CColor(44, 86, 120), CColor(34, 66, 94)));
         b->setFrameColor(CColor(20, 22, 25)); b->setRoundRadius(3);
         frame->addView(b);
+        browser_views.push_back(b);
         return b;
     };
     button(CRect(10, y0, 100, y0 + 24), kTagFolder, "Folder...");
@@ -335,20 +364,20 @@ bool PLUGIN_API Editor::open(void *parent, const PlatformType &type) {
     folder_label->setFont(kNormalFontSmall); folder_label->setFontColor(CColor(160, 170, 180));
     folder_label->setBackColor(CColor(0, 0, 0, 0)); folder_label->setFrameColor(CColor(0, 0, 0, 0));
     folder_label->setHoriAlign(kLeftText); folder_label->setTextTruncateMode(CTextLabel::kTruncateHead);
-    frame->addView(folder_label);
+    frame->addView(folder_label); browser_views.push_back(folder_label);
     search = new CTextEdit(CRect(478, y0, 728, y0 + 24), this, kTagSearch, "");
     search->setPlaceholderString("Search (folder, file or name)");
     search->setImmediateTextChange(true);
     search->setFont(kNormalFontSmall); search->setFontColor(CColor(230, 235, 240));
     search->setBackColor(CColor(24, 26, 29)); search->setFrameColor(CColor(60, 64, 70));
     search->setTextInset(CPoint(6, 0)); search->setHoriAlign(kLeftText);
-    frame->addView(search);
+    frame->addView(search); browser_views.push_back(search);
     slot_menu = new COptionMenu(CRect(736, y0, 846, y0 + 24), this, kTagSlot);
     for (int i = 1; i <= 8; i++) slot_menu->addEntry(("Load into inst " + std::to_string(i)).c_str());
     slot_menu->setCurrent(slot);
     slot_menu->setFont(kNormalFontSmall); slot_menu->setFontColor(CColor(220, 225, 230));
     slot_menu->setBackColor(CColor(40, 43, 48)); slot_menu->setFrameColor(CColor(60, 64, 70));
-    frame->addView(slot_menu);
+    frame->addView(slot_menu); browser_views.push_back(slot_menu);
     button(CRect(854, y0, 890, y0 + 24), kTagPrev, "<");
     button(CRect(894, y0, 930, y0 + 24), kTagNext, ">");
     button(CRect(938, y0, 1010, y0 + 24), kTagRescan, "Rescan");
@@ -356,16 +385,20 @@ bool PLUGIN_API Editor::open(void *parent, const PlatformType &type) {
     count_label->setFont(kNormalFontSmall); count_label->setFontColor(CColor(130, 140, 150));
     count_label->setBackColor(CColor(0, 0, 0, 0)); count_label->setFrameColor(CColor(0, 0, 0, 0));
     count_label->setHoriAlign(kRightText);
-    frame->addView(count_label);
+    frame->addView(count_label); browser_views.push_back(count_label);
 
     delegate = std::make_unique<PresetDelegate>(this);
-    browser = new CDataBrowser(CRect(10, y0 + 32, W - 10, H - 36), delegate.get(),
-                               CDataBrowser::kDrawRowLines | CDataBrowser::kDrawHeader | CScrollView::kVerticalScrollbar |
-                               CScrollView::kDontDrawFrame, 14);
+    browser = new PresetList(CRect(10, y0 + 32, W - 10, H - 36), delegate.get(),
+                             CDataBrowser::kDrawRowLines | CDataBrowser::kDrawHeader | CScrollView::kVerticalScrollbar |
+                             CScrollView::kDontDrawFrame, 14, this);
     browser->setBackgroundColor(CColor(18, 20, 23));
-    frame->addView(browser);
-    if (lib.root().empty()) rescan(PresetLibrary::load_root(eps16_user_dir()));
+    frame->addView(browser); browser_views.push_back(browser);
+    if (lib.root().empty()) rescan(PresetLibrary::load_settings(eps16_user_dir()).root);
     else { refilter(); }
+
+    // show / hide the browser: a small button on the left rack ear, always visible
+    toggle = button(CRect(4, rack_height() - 30, 54, rack_height() - 10), kTagToggle, "Presets");
+    browser_views.pop_back();
 
     // messages (disk inserted, auto-load, errors...) appear for a few seconds at the bottom
     status = new CTextLabel(CRect(10, H - 30, W - 10, H - 8), "");
@@ -377,6 +410,7 @@ bool PLUGIN_API Editor::open(void *parent, const PlatformType &type) {
     status->setTextInset(CPoint(8, 0));
     status->setVisible(false);
     frame->addView(status);
+    show_browser(browser_on, false);
 
     timer = makeOwned<CVSTGUITimer>([this](CVSTGUITimer *) { tick(); }, 33, true);
     tick();
@@ -386,6 +420,7 @@ bool PLUGIN_API Editor::open(void *parent, const PlatformType &type) {
 void PLUGIN_API Editor::close() {
     if (timer) { timer->stop(); timer = nullptr; }
     if (frame) { frame->forget(); frame = nullptr; }
+    browser_views.clear(); toggle = nullptr;
     rack = nullptr; status = nullptr; browser = nullptr; folder_label = count_label = nullptr; search = nullptr; slot_menu = nullptr;
 }
 
@@ -408,18 +443,44 @@ void Editor::refilter() {
 }
 
 void Editor::choose_folder() {
+    // an app-modal panel: a sheet on the plug-in's window does not show in every host
     CNewFileSelector *sel = frame ? CNewFileSelector::create(frame, CNewFileSelector::kSelectDirectory) : nullptr;
-    if (!sel) return;
+    if (!sel) { plug->engine().message("Drag a folder with .efe instruments onto the list"); return; }
     sel->setTitle("Folder with Ensoniq instruments (.efe)");
     if (!lib.root().empty()) sel->setInitialDirectory(lib.root().c_str());
-    sel->run([this](CNewFileSelector *fs) {
-        if (fs->getNumSelectedFiles() == 0) return;
-        const std::string root = fs->getSelectedFile(0);
-        PresetLibrary::save_root(eps16_user_dir(), root);
-        rescan(root);
-        plug->engine().message(std::to_string(lib.all().size()) + " instruments found in " + root);
-    });
+    std::string chosen;
+    if (sel->runModal() && sel->getNumSelectedFiles() > 0) chosen = sel->getSelectedFile(0);
     sel->forget();
+    if (!chosen.empty()) use_folder(chosen);
+}
+
+void Editor::use_folder(const std::string &path) {
+    std::error_code ec;
+    std::filesystem::path p = std::filesystem::u8path(path);
+    if (!std::filesystem::is_directory(p, ec)) p = p.parent_path();       // a file: its folder
+    const std::string root = p.u8string();
+    PresetLibrary::Settings st = PresetLibrary::load_settings(eps16_user_dir());
+    st.root = root;
+    PresetLibrary::save_settings(eps16_user_dir(), st);
+    rescan(root);
+    plug->engine().message(std::to_string(lib.all().size()) + " instruments found in " + root);
+}
+
+void Editor::show_browser(bool on, bool resize_host) {
+    browser_on = on;
+    for (CView *v : browser_views) v->setVisible(on);
+    if (toggle) toggle->setTitle(on ? "Hide" : "Presets");
+    const int h = editor_height();
+    if (status) status->setViewSize(CRect(10, h - 30, W - 10, h - 8));
+    if (resize_host) {
+        PresetLibrary::Settings st = PresetLibrary::load_settings(eps16_user_dir());
+        st.shown = on;
+        PresetLibrary::save_settings(eps16_user_dir(), st);
+        ViewRect r(0, 0, W, h);
+        if (plugFrame && plugFrame->resizeView(this, &r) == kResultTrue) return;   // the host calls onSize()
+        setRect(r);
+        if (frame) frame->setSize(W, h);
+    }
 }
 
 void Editor::preset_selected(int row) {
@@ -484,6 +545,7 @@ void Editor::valueChanged(CControl *c) {
     switch (c->getTag()) {
     case kTagFolder: if (c->getValue() > 0.5f) choose_folder(); break;
     case kTagRescan: if (c->getValue() > 0.5f) rescan(lib.root()); break;
+    case kTagToggle: if (c->getValue() > 0.5f) show_browser(!browser_on, true); break;
     case kTagPrev: if (c->getValue() > 0.5f) step_preset(-1); break;
     case kTagNext: if (c->getValue() > 0.5f) step_preset(+1); break;
     case kTagSearch: refilter(); break;
