@@ -247,3 +247,19 @@ Technical notes (emulated hardware, memory map, code layout), in Portuguese:
 - VST and ASIO are trademarks of Steinberg Media Technologies GmbH.
 - Ensoniq and EPS-16 Plus are trademarks of their owners. This project is not affiliated with them;
   the ROM and OS are not included.
+
+## Preset browser (this fork)
+
+Under the panel of the VST3 / AU plug-in there is a preset browser:
+
+- **Folder...** chooses a folder with Ensoniq instrument files (`.efe` / `.efa`); subfolders are
+  included and the folder is remembered (`preset_browser.cfg` in the user data folder).
+- Click an instrument (or use the arrow keys, or **<** / **>**) and it is loaded by itself: the
+  plug-in puts it on a temporary floppy and presses LOAD, YES and the instrument button the way you
+  would (`plugin/source/auto_loader.*`). It takes a few seconds; the status line says when it is ready.
+- **Load into inst N** chooses the instrument location (1 by default: the one the host's MIDI plays
+  with the OS disk's MIDI MULTI setup). An instrument already there is replaced.
+- **Search** filters by folder, file name or instrument name.
+
+Tests: `plugin/test/auto_loader_test.cpp` (simulated panel, no ROMs) and
+`plugin/test/auto_loader_real.cpp` (the real machine, with your own ROMs and OS disk).

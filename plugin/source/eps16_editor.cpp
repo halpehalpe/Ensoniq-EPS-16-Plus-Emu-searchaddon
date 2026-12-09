@@ -2,6 +2,8 @@
 #include "efe_disk.h"
 #include "vstgui/lib/platform/iplatformbitmap.h"
 #include "vstgui/lib/cfileselector.h"
+#include "vstgui/lib/cdatabrowser.h"
+#include "vstgui/lib/idatabrowserdelegate.h"
 #include <cstring>
 #include <string>
 #include <chrono>
@@ -219,6 +221,51 @@ private:
     uint32_t seen_scsi = 0, seen_scsiw = 0, scsi_t = 0;
 };
 
+
+// ------------------------------------------------------------------ preset list
+// three columns (folder, file, instrument name); choosing a row (click, arrow keys, < >) loads it
+class PresetDelegate : public DataBrowserDelegateAdapter {
+public:
+    explicit PresetDelegate(Editor *e) : ed(e) {}
+    int32_t dbGetNumRows(CDataBrowser *) override { return (int32_t)ed->presets().visible().size(); }
+    int32_t dbGetNumColumns(CDataBrowser *) override { return 3; }
+    CCoord dbGetRowHeight(CDataBrowser *) override { return 20; }
+    CCoord dbGetHeaderHeight(CDataBrowser *) override { return 20; }
+    CCoord dbGetCurrentColumnWidth(int32_t c, CDataBrowser *b) override {
+        const CCoord w = b->getWidth() - 18;
+        return c == 0 ? std::floor(w * 0.34) : c == 1 ? std::floor(w * 0.40) : w - std::floor(w * 0.34) - std::floor(w * 0.40);
+    }
+    bool dbGetLineWidthAndColor(CCoord &w, CColor &c, CDataBrowser *) override { w = 1; c = CColor(36, 39, 43); return true; }
+    void dbDrawHeader(CDrawContext *ctx, const CRect &r, int32_t c, int32_t, CDataBrowser *) override {
+        static const char *t[3] = { "Folder", "File", "Instrument name" };
+        ctx->setFillColor(CColor(30, 33, 37)); ctx->drawRect(r, kDrawFilled);
+        ctx->setFont(kNormalFontSmall); ctx->setFontColor(CColor(150, 160, 170));
+        CRect tr = r; tr.left += 8;
+        ctx->drawString(t[c], tr, kLeftText);
+    }
+    void dbDrawCell(CDrawContext *ctx, const CRect &r, int32_t row, int32_t c, int32_t flags, CDataBrowser *) override {
+        const auto &vis = ed->presets().visible();
+        if (row < 0 || row >= (int32_t)vis.size()) return;
+        const int item = vis[row];
+        const PresetEntry &e = ed->presets().all()[item];
+        const bool sel = (flags & kRowSelected) != 0;
+        ctx->setFillColor(sel ? CColor(44, 86, 120) : (row & 1) ? CColor(22, 24, 27) : CColor(18, 20, 23));
+        ctx->drawRect(r, kDrawFilled);
+        std::string txt = c == 0 ? e.folder : c == 1 ? e.file : e.name;
+        if (c == 2) {
+            if (item == ed->loading_index()) txt = "... " + txt;          // being loaded
+            else if (item == ed->loaded_index()) txt = "> " + txt;        // the last one loaded
+        }
+        ctx->setFont(kNormalFontSmall);
+        ctx->setFontColor(sel ? CColor(240, 245, 250) : c == 2 ? CColor(210, 230, 200) : CColor(195, 200, 205));
+        CRect tr = r; tr.left += 8; tr.right -= 4;
+        ctx->drawString(txt.c_str(), tr, kLeftText, true);
+    }
+    void dbSelectionChanged(CDataBrowser *b) override { ed->preset_selected(b->getSelectedRow()); }
+private:
+    Editor *ed;
+};
+
 // ------------------------------------------------------------------ editor
 
 static int rack_height() {
@@ -227,16 +274,21 @@ static int rack_height() {
     return h;
 }
 
+static int total_height() { return rack_height() + Editor::BROWSER_H; }
+
 Editor::Editor(Plugin *p) : VSTGUIEditor(p), plug(p) {
-    ViewRect vr(0, 0, W, rack_height());
+    ViewRect vr(0, 0, W, total_height());
     setRect(vr);
+    loader.press = [this](int code, bool down) { plug->engine().button(code, down); };
+    loader.insert = [this](const std::string &f) { plug->engine().insert_files({ f }); };
+    loader.report = [this](const std::string &m) { plug->engine().message(m); };
 }
 
 Editor::~Editor() = default;
 
 bool PLUGIN_API Editor::open(void *parent, const PlatformType &type) {
     if (frame) return false;
-    CRect size(0, 0, W, rack_height());
+    CRect size(0, 0, W, total_height());
     frame = new CFrame(size, this);
     frame->setBackgroundColor(CColor(12, 13, 14));
     frame->open(parent, type);
@@ -266,8 +318,57 @@ bool PLUGIN_API Editor::open(void *parent, const PlatformType &type) {
     };
     frame->addView(rack);
 
-    // messages (disk inserted, errors...) appear for a few seconds over the bottom of the panel
-    status = new CTextLabel(CRect(10, rack_height() - 30, W - 10, rack_height() - 8), "");
+    // ---- preset browser under the panel
+    const CCoord y0 = rack_height() + 8, H = total_height();
+    auto button = [this](const CRect &r, int tag, const char *title) {
+        auto *b = new CTextButton(r, this, tag, title);
+        b->setFont(kNormalFontSmall);
+        b->setTextColor(CColor(220, 225, 230)); b->setTextColorHighlighted(CColor(255, 255, 255));
+        b->setGradient(CGradient::create(0, 1, CColor(58, 62, 68), CColor(40, 43, 48)));
+        b->setGradientHighlighted(CGradient::create(0, 1, CColor(44, 86, 120), CColor(34, 66, 94)));
+        b->setFrameColor(CColor(20, 22, 25)); b->setRoundRadius(3);
+        frame->addView(b);
+        return b;
+    };
+    button(CRect(10, y0, 100, y0 + 24), kTagFolder, "Folder...");
+    folder_label = new CTextLabel(CRect(108, y0, 470, y0 + 24), "Choose a folder with .efe instruments");
+    folder_label->setFont(kNormalFontSmall); folder_label->setFontColor(CColor(160, 170, 180));
+    folder_label->setBackColor(CColor(0, 0, 0, 0)); folder_label->setFrameColor(CColor(0, 0, 0, 0));
+    folder_label->setHoriAlign(kLeftText); folder_label->setTextTruncateMode(CTextLabel::kTruncateHead);
+    frame->addView(folder_label);
+    search = new CTextEdit(CRect(478, y0, 728, y0 + 24), this, kTagSearch, "");
+    search->setPlaceholderString("Search (folder, file or name)");
+    search->setImmediateTextChange(true);
+    search->setFont(kNormalFontSmall); search->setFontColor(CColor(230, 235, 240));
+    search->setBackColor(CColor(24, 26, 29)); search->setFrameColor(CColor(60, 64, 70));
+    search->setTextInset(CPoint(6, 0)); search->setHoriAlign(kLeftText);
+    frame->addView(search);
+    slot_menu = new COptionMenu(CRect(736, y0, 846, y0 + 24), this, kTagSlot);
+    for (int i = 1; i <= 8; i++) slot_menu->addEntry(("Load into inst " + std::to_string(i)).c_str());
+    slot_menu->setCurrent(slot);
+    slot_menu->setFont(kNormalFontSmall); slot_menu->setFontColor(CColor(220, 225, 230));
+    slot_menu->setBackColor(CColor(40, 43, 48)); slot_menu->setFrameColor(CColor(60, 64, 70));
+    frame->addView(slot_menu);
+    button(CRect(854, y0, 890, y0 + 24), kTagPrev, "<");
+    button(CRect(894, y0, 930, y0 + 24), kTagNext, ">");
+    button(CRect(938, y0, 1010, y0 + 24), kTagRescan, "Rescan");
+    count_label = new CTextLabel(CRect(1014, y0, W - 10, y0 + 24), "");
+    count_label->setFont(kNormalFontSmall); count_label->setFontColor(CColor(130, 140, 150));
+    count_label->setBackColor(CColor(0, 0, 0, 0)); count_label->setFrameColor(CColor(0, 0, 0, 0));
+    count_label->setHoriAlign(kRightText);
+    frame->addView(count_label);
+
+    delegate = std::make_unique<PresetDelegate>(this);
+    browser = new CDataBrowser(CRect(10, y0 + 32, W - 10, H - 36), delegate.get(),
+                               CDataBrowser::kDrawRowLines | CDataBrowser::kDrawHeader | CScrollView::kVerticalScrollbar |
+                               CScrollView::kDontDrawFrame, 14);
+    browser->setBackgroundColor(CColor(18, 20, 23));
+    frame->addView(browser);
+    if (lib.root().empty()) rescan(PresetLibrary::load_root(eps16_user_dir()));
+    else { refilter(); }
+
+    // messages (disk inserted, auto-load, errors...) appear for a few seconds at the bottom
+    status = new CTextLabel(CRect(10, H - 30, W - 10, H - 8), "");
     status->setFont(kNormalFontSmall);
     status->setFontColor(CColor(200, 225, 245));
     status->setBackColor(CColor(0, 0, 0, 190));
@@ -285,7 +386,68 @@ bool PLUGIN_API Editor::open(void *parent, const PlatformType &type) {
 void PLUGIN_API Editor::close() {
     if (timer) { timer->stop(); timer = nullptr; }
     if (frame) { frame->forget(); frame = nullptr; }
-    rack = nullptr; status = nullptr;
+    rack = nullptr; status = nullptr; browser = nullptr; folder_label = count_label = nullptr; search = nullptr; slot_menu = nullptr;
+}
+
+// ------------------------------------------------------------------ preset browser
+
+void Editor::rescan(const std::string &root) {
+    lib.scan(root);
+    loading = loaded = pending = -1;
+    if (folder_label) folder_label->setText(root.empty() ? "Choose a folder with .efe instruments" : root.c_str());
+    refilter();
+}
+
+void Editor::refilter() {
+    lib.apply_filter(search ? search->getText().getString() : std::string());
+    if (browser) { selecting = true; browser->recalculateLayout(false); browser->setSelectedRow(CDataBrowser::kNoSelection); selecting = false; browser->invalid(); }
+    if (count_label) {
+        const size_t n = lib.visible().size(), all = lib.all().size();
+        count_label->setText(n == all ? (std::to_string(all) + " instruments").c_str() : (std::to_string(n) + " of " + std::to_string(all)).c_str());
+    }
+}
+
+void Editor::choose_folder() {
+    CNewFileSelector *sel = frame ? CNewFileSelector::create(frame, CNewFileSelector::kSelectDirectory) : nullptr;
+    if (!sel) return;
+    sel->setTitle("Folder with Ensoniq instruments (.efe)");
+    if (!lib.root().empty()) sel->setInitialDirectory(lib.root().c_str());
+    sel->run([this](CNewFileSelector *fs) {
+        if (fs->getNumSelectedFiles() == 0) return;
+        const std::string root = fs->getSelectedFile(0);
+        PresetLibrary::save_root(eps16_user_dir(), root);
+        rescan(root);
+        plug->engine().message(std::to_string(lib.all().size()) + " instruments found in " + root);
+    });
+    sel->forget();
+}
+
+void Editor::preset_selected(int row) {
+    if (selecting || row < 0 || row >= (int)lib.visible().size()) return;
+    start_load(lib.visible()[row]);
+}
+
+void Editor::start_load(int item) {
+    if (item < 0 || item >= (int)lib.all().size()) return;
+    if (!plug->engine().booted()) { plug->engine().message("The sampler is not running: check the ROMs and the OS disk"); return; }
+    if (loader.busy()) {                     // one load at a time: the last choice waits its turn
+        pending = item;
+        plug->engine().message("Next: " + lib.all()[item].name + " (after " + lib.all()[loading].name + ")");
+        return;
+    }
+    const PresetEntry &e = lib.all()[item];
+    loading = item;
+    loader.start(e.path, e.name, slot, now_ms());
+    plug->engine().message("Loading " + e.name + " into instrument " + std::to_string(slot + 1) + "...");
+    if (browser) browser->invalid();
+}
+
+void Editor::step_preset(int dir) {
+    const auto &vis = lib.visible();
+    if (vis.empty() || !browser) return;
+    int row = browser->getSelectedRow();
+    row = row < 0 ? (dir > 0 ? 0 : (int)vis.size() - 1) : (row + dir + (int)vis.size()) % (int)vis.size();
+    browser->setSelectedRow(row, true);     // loads it (dbSelectionChanged)
 }
 
 void Editor::tick() {
@@ -293,6 +455,22 @@ void Editor::tick() {
     if (++settings_ticks >= 60) { settings_ticks = 0; plug->engine().check_settings(); plug->engine().flash_tick(); }   // ~2 s
     EngineSnapshot s = plug->engine().snapshot();
     rack->update(s);
+
+    // the auto-loader watches the panel and presses its buttons
+    if (loader.busy()) {
+        LoaderView v;
+        v.disp.assign(s.panel.disp, Panel::COLS);
+        v.ann = s.panel.annunciators();
+        std::copy(s.panel.ind, s.panel.ind + 16, v.ind);
+        v.disk = s.disk; v.drive_busy = s.drive_busy; v.booted = s.booted;
+        loader.tick(v, now_ms());
+        if (!loader.busy()) {
+            if (!loader.failed()) loaded = loading;
+            loading = -1;
+            if (browser) browser->invalid();
+            if (pending >= 0) { int p = pending; pending = -1; start_load(p); }
+        }
+    }
     const std::string &err = plug->engine().error();
     if (status && !err.empty()) {                   // the machine could not start: say why, for good
         if (!status->isVisible() || status->getText() != err.c_str()) { status->setText(err.c_str()); status->setVisible(true); }
@@ -302,6 +480,16 @@ void Editor::tick() {
     } else if (status && status->isVisible() && now_ms() > status_until) status->setVisible(false);
 }
 
-void Editor::valueChanged(CControl *) {}
+void Editor::valueChanged(CControl *c) {
+    switch (c->getTag()) {
+    case kTagFolder: if (c->getValue() > 0.5f) choose_folder(); break;
+    case kTagRescan: if (c->getValue() > 0.5f) rescan(lib.root()); break;
+    case kTagPrev: if (c->getValue() > 0.5f) step_preset(-1); break;
+    case kTagNext: if (c->getValue() > 0.5f) step_preset(+1); break;
+    case kTagSearch: refilter(); break;
+    case kTagSlot: if (slot_menu) slot = std::clamp((int)slot_menu->getCurrentIndex(), 0, 7); break;
+    default: break;
+    }
+}
 
 } // namespace Eps16Vst
