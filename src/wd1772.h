@@ -3,6 +3,7 @@
 // disk image (80 tracks, 1 side, sectors 0-4 of 1024 bytes and sector 5 of 512 bytes = 440 KB),
 // read by Command > System > LOAD MIRAGE-DSK SOUND.
 #pragma once
+struct StateIO;
 #include <cstdint>
 #include <string>
 #include "hfe_image.h"
@@ -12,6 +13,7 @@
 class Wd1772 {
 public:
     void reset();
+    void snapshot(StateIO &io);      // snapshot (see state_io.h / state.cpp)
     uint8_t read(int reg);              // 0 status, 1 track, 2 sector, 3 data
     void    write(int reg, uint8_t v);
     void    run(int clocks);            // CPU clocks (10 MHz)

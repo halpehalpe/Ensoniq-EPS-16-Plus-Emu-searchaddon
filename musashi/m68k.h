@@ -365,6 +365,11 @@ void m68k_pulse_bus_error(void);
 /* Get the size of the cpu context in bytes */
 unsigned int m68k_context_size(void);
 
+/* Registers and flags only (no pointers), for machine snapshots (m68kstate.c) */
+unsigned int m68k_state_size(void);
+void m68k_state_get(void *dst);
+void m68k_state_set(const void *src);
+
 /* Get a cpu context */
 unsigned int m68k_get_context(void* dst);
 

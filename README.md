@@ -266,3 +266,25 @@ Under the panel of the VST3 / AU plug-in there is a preset browser:
 
 Tests: `plugin/test/auto_loader_test.cpp` (simulated panel, no ROMs) and
 `plugin/test/auto_loader_real.cpp` (the real machine, with your own ROMs and OS disk).
+
+## Projects remember the whole machine (this fork)
+
+When the host saves a project, the plug-in now stores the whole emulated EPS-16 Plus with it: the
+OS in memory, the loaded instruments, every edit, the effect and the sequencer state, the disk in
+the drive. Reopening the project brings it back exactly as it was, with no OS disk and no loading;
+the OS disk is not even needed for it. A project takes roughly 0.1 to 5 MB more, depending on how
+much sound memory is in use.
+
+- The state is tied to the ROM: with other ROM files (or a future version that changes the format)
+  the plug-in says so and starts from the OS disk instead.
+- Projects saved before this version have no machine state: the EPS starts from the OS disk and the
+  project's disk goes in the drive once the OS has loaded (before, that disk was in the drive at
+  start-up and the EPS stopped at "O.S. NOT ON DISK").
+- Not stored in the project: SCSI drives and the FB-2 Flash Bank, which keep their contents in their
+  own files.
+
+Code: `src/state.cpp` and `src/state_io.h` (each chip's state), `musashi/m68kstate.c` (the 68000's
+registers). Tests, with your own ROMs and OS disk: `plugin/test/state_test.cpp` (a snapshot taken
+while a note plays, restored into a fresh machine: same sound sample for sample, same memory) and
+`plugin/test/engine_state_test.cpp` (the same through the plug-in's engine, restored where no OS
+disk exists, plus an older project).

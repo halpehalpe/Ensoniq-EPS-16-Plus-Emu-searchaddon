@@ -62,7 +62,10 @@ public:
     // state saved with the host project
     std::string floppy_path() const;
     std::vector<std::string> scsi_paths() const;
-    void restore(const std::string &floppy, const std::vector<std::string> &scsi);
+    // project state: the whole machine (packed), so that a project reopens as it was saved
+    std::vector<uint8_t> save_snapshot();
+    void restore(const std::string &floppy, const std::vector<std::string> &scsi,
+                 std::vector<uint8_t> snapshot = {});
 
     EngineSnapshot snapshot();
     double emulated_seconds();                     // CPU time of the machine (diagnostics)
@@ -90,6 +93,7 @@ private:
     std::string status; uint32_t status_serial = 0;
     std::vector<std::string> scsi_list;            // images attached by the user, by SCSI ID
     std::string floppy;
+    std::string pending_floppy;                    // a project's disk, put in the drive once the OS has loaded
     bool boot_scsi_ = false;
     bool fast_disk_ = true;                        // fast disk access (the app's option)
     bool turbo_prev_ = false;                      // the last block ran ahead (sound faded out)

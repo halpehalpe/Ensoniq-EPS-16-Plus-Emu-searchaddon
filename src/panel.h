@@ -22,6 +22,7 @@
 //   [0x80|k][vel]     key k (0..60 = C2..C7) down [k][vel]        key up (release velocity)
 //   [0x40|k][press]   polyphonic pressure for key k
 #pragma once
+struct StateIO;
 #include <cstdint>
 #include <deque>
 #include <string>
@@ -36,6 +37,7 @@ public:
 public:
     Panel();
     void reset();
+    void snapshot(StateIO &io);      // snapshot (see state_io.h / state.cpp)
     void rx_from_cpu(uint8_t b);           // byte sent by the main CPU
     std::function<void(uint8_t)> send;     // byte to the main CPU
 

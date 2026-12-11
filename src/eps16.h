@@ -15,6 +15,7 @@
 // DUART outputs (pins = inverted OPR): OP0 /DSEL, OP1 SSEL, OP2 SAMPEN, OP3 ESP HALT,
 //   OP4 AN1, OP5 AN2, OP6 AN0, OP7 LINE/MIC.  Inputs: IP0 DSTAT, IP1 /DSKCHG, IP2 E (1.25 MHz).
 #pragma once
+struct StateIO;
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -39,6 +40,10 @@ public:
     bool load_rom_dir(const std::string &dir);
     void set_wave_mb(int mb);              // sound memory: 1, 2 or 4 MB
     void reset();
+    // snapshot of the whole machine (CPU, memories, every chip) - see state.cpp
+    std::vector<uint8_t> save_state();
+    bool load_state(const std::vector<uint8_t> &data, std::string *why = nullptr);
+    void state_body(StateIO &io);
     void run(int64_t clocks);
     uint64_t cycles() const { return total_cycles; }
     // Fast disk access: true while the floppy, a SCSI drive or the FB-2 has been written / read in the

@@ -18,6 +18,7 @@
 // IDEAL: a perfect converter (no 16-bit step, no hold, no analog section): only the
 // band-limited resampling.
 #pragma once
+struct StateIO;
 #include <cstdint>
 #include <vector>
 
@@ -32,6 +33,7 @@ public:
     // expander channels. Output frames go to main (L/R) and aux (6 channels) at out_rate.
     void push(const float *x, bool aux, double in_rate, double out_rate, std::vector<float> &main, std::vector<float> &aux_out);
     void reset();
+    void snapshot(StateIO &io);      // the analog history and the output phase (see state.cpp)
 
 private:
     Model model = TDA1541A;

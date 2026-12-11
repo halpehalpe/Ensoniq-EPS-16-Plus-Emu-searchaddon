@@ -2,12 +2,14 @@
 // Only what the EPS-16 Plus firmware uses: single-block transfers between memory and an
 // 8-bit device port, external request (REQ) or auto request, normal/error interrupts.
 #pragma once
+struct StateIO;
 #include <cstdint>
 #include <functional>
 
 class Hd63450 {
 public:
     void reset();
+    void snapshot(StateIO &io);      // snapshot (see state_io.h / state.cpp)
     uint8_t read(int off);              // off = byte offset within the 256-byte register block
     void    write(int off, uint8_t v);
 

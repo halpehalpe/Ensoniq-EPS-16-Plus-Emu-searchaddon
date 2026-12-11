@@ -4,6 +4,7 @@
 //   RE<id>... / MO<id>...               removable / magneto-optical (writable, removable)
 //   CD<id>[...].iso                      CD-ROM (read only, 2048-byte native blocks)
 #pragma once
+struct StateIO;
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
@@ -44,6 +45,7 @@ private:
 class Wd33c93 {
 public:
     void reset();
+    void snapshot(StateIO &io);      // snapshot (see state_io.h / state.cpp)
     // host interface ($FC5001 = address register / auxiliary status, $FC5003 = data)
     uint8_t read(int a);
     void    write(int a, uint8_t v);

@@ -2,6 +2,7 @@
 // Written from the Ensoniq OTIS specification; the filter arithmetic follows MAME's
 // es5506.cpp (BSD-3-Clause, Aaron Giles) as used for the ES5506 in the ASR-10 emulator.
 #pragma once
+struct StateIO;
 #include <cstdint>
 #include <cstdio>
 #include <functional>
@@ -10,6 +11,7 @@ class ES5505 {
 public:
     ES5505();
     void reset();
+    void snapshot(StateIO &io);      // snapshot (see state_io.h / state.cpp)
 
     // 16-bit host interface: reg = A4-A1 (0..15)
     uint16_t read(int reg);

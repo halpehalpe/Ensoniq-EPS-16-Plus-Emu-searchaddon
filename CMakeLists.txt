@@ -26,13 +26,13 @@ set(SDL2_SOURCE_DIR "" CACHE PATH "Local SDL2 source tree (empty = download) for
 
 # --- Musashi 68000 core
 add_library(musashi STATIC
-  musashi/m68kcpu.c musashi/m68kops.c musashi/m68kdasm.c musashi/softfloat/softfloat.c)
+  musashi/m68kcpu.c musashi/m68kops.c musashi/m68kdasm.c musashi/m68kstate.c musashi/softfloat/softfloat.c)
 target_include_directories(musashi PUBLIC musashi musashi/softfloat src)
 
 # --- machine core
 add_library(eps16core STATIC
   src/eps16.cpp src/dac_out.cpp src/duart.cpp src/wd1772.cpp src/hd63450.cpp
-  src/es5505.cpp src/es5510.cpp src/panel.cpp src/scsi.cpp src/efe_disk.cpp src/flash_bank.cpp)
+  src/es5505.cpp src/es5510.cpp src/panel.cpp src/scsi.cpp src/efe_disk.cpp src/flash_bank.cpp src/state.cpp)
 target_include_directories(eps16core PUBLIC src musashi)
 target_link_libraries(eps16core PUBLIC musashi)
 

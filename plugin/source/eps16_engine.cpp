@@ -4,6 +4,7 @@
 #include "hfe_image.h"
 #include "settings.h"
 #include "m68k.h"
+#include "state_io.h"
 #include <cstring>
 #include <cstdlib>
 #include <filesystem>
@@ -190,6 +191,12 @@ void Eps16Engine::process(float *const *out, const float *in_l, const float *in_
         }
     }
     ensure_frames((size_t)frames);
+    if (!pending_floppy.empty() && m->cycles() > (uint64_t)(6.0 * m->cpu_clock) && !m->fdc.motor_on()) {
+        // the OS has loaded from its disk: now the project's disk goes in the drive
+        if (m->fdc.dirty) m->fdc.save();
+        if (m->fdc.load(pending_floppy)) floppy = pending_floppy;
+        pending_floppy.clear();
+    }
     const float *a = m->audio.data();
     if (out[0]) for (int i = 0; i < frames; i++) out[0][i] = a[2 * i];
     if (out[1]) for (int i = 0; i < frames; i++) out[1][i] = a[2 * i + 1];
@@ -400,8 +407,19 @@ void Eps16Engine::power_reset() {
 std::string Eps16Engine::floppy_path() const { return floppy; }
 std::vector<std::string> Eps16Engine::scsi_paths() const { return scsi_list; }
 
-void Eps16Engine::restore(const std::string &fl, const std::vector<std::string> &scsi) {
-    push(cmd_mx, cmds, [this, fl, scsi](Eps16 &a) {
+std::vector<uint8_t> Eps16Engine::save_snapshot() {
+    std::vector<uint8_t> raw;
+    {
+        std::lock_guard<std::mutex> g(g_mx);
+        if (!ok || !m) return {};
+        activate();
+        raw = m->save_state();
+    }
+    return state_pack(raw);
+}
+
+void Eps16Engine::restore(const std::string &fl, const std::vector<std::string> &scsi, std::vector<uint8_t> packed) {
+    push(cmd_mx, cmds, [this, fl, scsi, packed = std::move(packed)](Eps16 &a) {
         std::error_code ec;
         bool any = false;
         scsi_list.clear();
@@ -411,16 +429,42 @@ void Eps16Engine::restore(const std::string &fl, const std::vector<std::string> 
             scsi_list[i] = scsi[i]; any = true;
         }
         attach_scsi_folder(a);
+        pending_floppy.clear();
+
+        // 1. the project's own machine state: the OS, the instruments and every setting as they were
+        std::string why;
+        if (!packed.empty()) {
+            std::vector<uint8_t> raw;
+            if (!state_unpack(packed.data(), packed.size(), raw)) why = "the saved machine state is damaged";
+            else {
+                if (a.fdc.dirty) a.fdc.save();
+                if (a.load_state(raw, &why)) {
+                    floppy = a.fdc.has_disk() ? a.fdc.path : std::string();
+                    set_status("Project restored");
+                    return;
+                }
+            }
+        }
+
+        // 2. no state (a project saved before this version) or one that cannot be used: start from the
+        // OS disk, and put the project's disk in the drive once the OS has loaded (a disk without the OS
+        // at start-up stops the EPS at "O.S. NOT ON DISK")
         // (a saved project's floppy is not restored when it is a copy of the OS disk in the per-user folder, or the
         // OS disk while booting from SCSI)
         fs::path flp = fs::u8path(fl), ud = fs::u8path(user_dir);
         bool auto_os = !fl.empty() && (flp.parent_path() == ud || flp.parent_path() == ud / "roms" ||
-                                       (boot_scsi_ && !os_disk.empty() && flp.filename() == fs::u8path(os_disk).filename()));
-        if (!fl.empty() && !auto_os && fl != floppy && fs::exists(flp, ec)) {
-            if (a.fdc.dirty) a.fdc.save();
-            if (a.fdc.load(fl)) floppy = fl;
+                                       (!os_disk.empty() && flp.filename() == fs::u8path(os_disk).filename()));
+        const bool other_disk = !fl.empty() && !auto_os && fs::exists(flp, ec);
+        if (any || !why.empty()) {
+            // a fresh start: the OS looks for SCSI devices when it boots
+            if (!boot_scsi_ && !os_disk.empty() && a.fdc.path != os_disk) {
+                if (a.fdc.dirty) a.fdc.save();
+                if (a.fdc.load(os_disk)) floppy = os_disk;
+            }
+            a.reset();
         }
-        if (any || !fl.empty()) a.reset();           // the OS looks for SCSI devices when it boots
+        if (other_disk && fl != floppy) pending_floppy = fl;
+        if (!why.empty()) set_status("Started from the OS disk: " + why);
     });
 }
 

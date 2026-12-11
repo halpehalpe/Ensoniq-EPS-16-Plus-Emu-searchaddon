@@ -1,5 +1,6 @@
 // SCN2681 / MC68681 compatible DUART (subset used by the ASR-10).
 #pragma once
+struct StateIO;
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -7,6 +8,7 @@
 class Duart {
 public:
     void reset();
+    void snapshot(StateIO &io);      // snapshot (see state_io.h / state.cpp)
     uint8_t read(int reg);
     void    write(int reg, uint8_t v);
     void    run(double clocks);              // clocks of the DUART X1 clock

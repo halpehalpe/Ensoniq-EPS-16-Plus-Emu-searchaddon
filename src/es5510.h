@@ -2,6 +2,7 @@
 // Ported from MAME's es5510.cpp (BSD-3-Clause, copyright Christian Brunschen)
 // into a standalone class for the ASR-10 emulator (also used by the EPS-16 Plus and DP/4 emulators).
 #pragma once
+struct StateIO;
 #include <cstdint>
 #include <vector>
 #include <cstdio>
@@ -11,6 +12,7 @@ public:
     static constexpr uint32_t DRAM_SIZE = 1 << 20;   // 16-bit words (ASR-10 has 256KB = 128K words, wraps)
     ES5510();
     void reset();
+    void snapshot(StateIO &io);      // snapshot (see state_io.h / state.cpp)
 
     uint8_t host_r(int offset);
     void    host_w(int offset, uint8_t data);

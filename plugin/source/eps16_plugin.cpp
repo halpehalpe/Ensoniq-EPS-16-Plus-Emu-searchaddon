@@ -232,13 +232,21 @@ static const int32 kStateMagic = 0x45505331;   // "EPS1"
 tresult PLUGIN_API Plugin::getState(IBStream *state) {
     IBStreamer s(state, kLittleEndian);
     s.writeInt32(kStateMagic);
-    s.writeInt32(1);
+    s.writeInt32(4);
     s.writeDouble(volume);
     s.writeInt32(0);                                // (was: host MIDI clock)
     s.writeStr8(eng.floppy_path().c_str());
     auto sc = eng.scsi_paths();
     s.writeInt32((int32)sc.size());
     for (auto &p : sc) s.writeStr8(p.c_str());
+    // version 4: the whole machine (OS, instruments, settings), packed
+    const std::vector<uint8_t> snap = eng.save_snapshot();
+    s.writeInt32((int32)snap.size());
+    if (!snap.empty()) {
+        int32 done = 0;
+        state->write((void *)snap.data(), (int32)snap.size(), &done);
+        if (done != (int32)snap.size()) return kResultFalse;
+    }
     return kResultOk;
 }
 
@@ -254,11 +262,19 @@ tresult PLUGIN_API Plugin::setState(IBStream *state) {
     if (s.readInt32(n)) for (int32 i = 0; i < n && i < 8; i++) {
         char8 *p = s.readStr8(); scsi.push_back(p ? std::string(p) : std::string()); delete[] p;
     }
-    // (versions 2-3 also stored a SCSI folder and a MIDI channel: these now come from the app)
+    // (versions 2-3 also stored a SCSI folder and a MIDI channel: these now come from the app;
+    //  version 4 adds the machine snapshot)
+    std::vector<uint8_t> snap;
+    int32 len = 0;
+    if (ver >= 4 && s.readInt32(len) && len > 0 && len < (256 << 20)) {
+        snap.resize((size_t)len);
+        int32 got = 0;
+        if (state->read(snap.data(), len, &got) != kResultOk || got != len) snap.clear();
+    }
     volume = vol; (void)clk;
     setParamNormalized(kVolume, volume);
     eng.analog(Eps16::AN_VOLUME, (uint16_t)(volume * 1023));
-    eng.restore(floppy, scsi);
+    eng.restore(floppy, scsi, std::move(snap));
     return kResultOk;
 }
 

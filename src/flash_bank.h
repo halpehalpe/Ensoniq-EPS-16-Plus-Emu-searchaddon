@@ -19,6 +19,7 @@
 // C0h program verify, FFh FFh reset. Erase and programming are done at once: the ROM's own delay
 // loops give them the time they take on the real chips.
 #pragma once
+struct StateIO;
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -31,6 +32,7 @@ public:
     void install(bool on);                          // board fitted (contents are kept)
     bool installed() const { return fitted; }
     void reset();                                   // power-up: every chip in read mode
+    void snapshot(StateIO &io);      // snapshot (see state_io.h / state.cpp)
 
     // CPU access, o = byte offset in the 1 MB window ($400000 = 0; even = upper byte)
     uint8_t read8(uint32_t o) const;
